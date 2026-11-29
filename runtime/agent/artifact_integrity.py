@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 from pathlib import Path
 
@@ -25,4 +26,4 @@ def verify_sha256(path: str | Path, expected: str) -> bool:
         actual = sha256_digest(path)
     except OSError:
         return False
-    return hashlib.compare_digest(actual, expected)
+    return hmac.compare_digest(actual, expected)
