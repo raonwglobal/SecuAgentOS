@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Mapping, Any
-from runtime.agent.autonomy import AutonomyPolicy
+from runtime.agent.autonomy import AutonomyPolicy\nfrom runtime.agent.capabilities import CapabilitySet
 
 class LoopStage(str, Enum):
     COMPLETE = "COMPLETE"
