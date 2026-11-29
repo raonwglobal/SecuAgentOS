@@ -31,3 +31,39 @@ def test_no_action_completes_without_execution():
     loop = IntelligenceLoop(AutonomyPolicy(AutonomyLevel.RECOMMEND), lambda s: {}, lambda o: o,
         lambda a: None, lambda p: calls.append(p), lambda p, r: True)
     assert loop.run("target").reason == "no_action" and not calls
+
+from runtime.agent.capabilities import Capability, CapabilitySet
+
+def test_capability_required_action_denied_when_grant_missing():
+    calls = []
+    loop = IntelligenceLoop(AutonomyPolicy(AutonomyLevel.LOW_RISK_AUTOMATION),
+        observe=lambda s: {}, analyze=lambda o: o,
+        plan=lambda a: ActionProposal("alert.create", "host-a"),
+        execute=lambda p: calls.append(p), verify=lambda p, r: True,
+        required_capabilities={"alert.create": "alerts.write"})
+    result = loop.run("host-a")
+    assert result.stage is LoopStage.DENIED and result.reason == "capability_set_missing"
+    assert calls == []
+
+def test_capability_required_action_denied_for_wrong_resource():
+    calls = []
+    loop = IntelligenceLoop(AutonomyPolicy(AutonomyLevel.LOW_RISK_AUTOMATION),
+        observe=lambda s: {}, analyze=lambda o: o,
+        plan=lambda a: ActionProposal("alert.create", "host-a"),
+        execute=lambda p: calls.append(p), verify=lambda p, r: True,
+        capabilities=CapabilitySet([Capability("alerts.write", "host-b")]),
+        required_capabilities={"alert.create": "alerts.write"})
+    result = loop.run("host-a")
+    assert result.stage is LoopStage.DENIED and result.reason == "capability_missing_or_expired"
+    assert calls == []
+
+def test_capability_required_action_executes_when_granted_for_target():
+    calls = []
+    loop = IntelligenceLoop(AutonomyPolicy(AutonomyLevel.LOW_RISK_AUTOMATION),
+        observe=lambda s: {}, analyze=lambda o: o,
+        plan=lambda a: ActionProposal("alert.create", "host-a"),
+        execute=lambda p: calls.append(p) or {"ok": True}, verify=lambda p, r: True,
+        capabilities=CapabilitySet([Capability("alerts.write", "host-a")]),
+        required_capabilities={"alert.create": "alerts.write"})
+    result = loop.run("host-a")
+    assert result.stage is LoopStage.COMPLETE and calls
