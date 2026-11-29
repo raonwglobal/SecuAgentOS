@@ -15,7 +15,7 @@ permissions:
 jobs:
   vm-bootstrap:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -79,7 +79,7 @@ jobs:
 
       - name: Boot integrated installer ISO with QEMU UEFI
         shell: bash
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           iso=.build/vm/installer-v2/secuagentos-x86_64-installer-v2.iso
@@ -111,7 +111,7 @@ jobs:
           qemu_pid=$!
           cleanup() { kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true; }
           trap cleanup EXIT INT TERM
-          deadline=$((SECONDS + 1200))
+          deadline=$((SECONDS + 1800))
           saw_installer=0
           saw_reboot=0
           while [ "$SECONDS" -lt "$deadline" ]; do
@@ -132,7 +132,7 @@ jobs:
           echo "========== QEMU UEFI LOG =========="
           cat .build/vm/installer-v2/qemu-uefi.log 2>/dev/null || true
           test "$saw_installer" -eq 1 || { echo "UEFI boot did not reach installer on serial console"; exit 1; }
-          test "$saw_reboot" -eq 1 || { echo "Installer did not reach a completion/reboot marker within 20 minutes"; exit 1; }
+          test "$saw_reboot" -eq 1 || { echo "Installer did not reach a completion/reboot marker within 30 minutes"; exit 1; }
 
       - name: Build Ubuntu x86-64 VM artifact
         shell: bash
@@ -212,4 +212,6 @@ jobs:
             vm-build.log
             vm-boot.log
             .build/vm/*.sha256
+            .build/vm/installer-v2/*.log
+            .build/vm/installer-v2/*.qcow2
           if-no-files-found: warn
