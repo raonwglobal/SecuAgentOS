@@ -65,7 +65,7 @@ class IntelligenceLoop:
                 self.audit({"stage": result.stage.value, "subject": subject, "reason": result.reason})
                 return result
             decision = self.policy.evaluate(proposal.action, approved=proposal.approved)
-            self.audit({"stage": "AUTONOMY_AUTHORIZE", "subject": subject, "action": proposal.action,
+            self.audit({"stage": "AUTHORIZE", "subject": subject, "action": proposal.action,
                         "decision": decision.reason})
             if not decision.allowed:
                 return LoopResult(LoopStage.DENIED, observation, analysis, proposal, reason=decision.reason)
