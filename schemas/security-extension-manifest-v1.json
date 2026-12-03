@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://secuagentos.dev/schemas/security-extension-manifest-v1.json",
+  "title": "SecuAgentOS Security Extension Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "package_id", "version", "publisher", "kind", "target", "capabilities", "resource_limits"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "package_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$" },
+    "publisher": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "kind": { "enum": ["security-agent", "observer", "detector", "response", "remediation", "integration", "knowledge"] },
+    "target": { "type": "object", "additionalProperties": false, "required": ["architecture", "runtime"], "properties": {
+      "architecture": { "type": "array", "items": { "enum": ["x86_64", "aarch64"] }, "minItems": 1, "uniqueItems": true },
+      "runtime": { "enum": ["native-sandbox", "container", "wasm", "python", "system-service"] }
+    } },
+    "capabilities": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_.:-]{1,127}$" }, "uniqueItems": true },
+    "tool_allowlist": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true, "default": [] },
+    "network": { "type": "object", "additionalProperties": false, "properties": {
+      "outbound_allowlist": { "type": "array", "items": { "type": "string", "format": "hostname" }, "uniqueItems": true },
+      "listen_ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "uniqueItems": true }
+    }, "default": {} },
+    "resource_limits": { "type": "object", "additionalProperties": false, "required": ["cpu_millicores", "memory_mib", "processes"], "properties": {
+      "cpu_millicores": { "type": "integer", "minimum": 1, "maximum": 64000 },
+      "memory_mib": { "type": "integer", "minimum": 16, "maximum": 262144 },
+      "processes": { "type": "integer", "minimum": 1, "maximum": 4096 },
+      "disk_mib": { "type": "integer", "minimum": 1, "maximum": 1048576 }
+    } },
+    "artifact": { "type": "object", "additionalProperties": false, "properties": {
+      "digest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+      "signature": { "type": "string", "minLength": 1 },
+      "signing_key_id": { "type": "string", "minLength": 1 }
+    } }
+  }
+}
