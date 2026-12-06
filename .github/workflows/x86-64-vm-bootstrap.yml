@@ -44,6 +44,16 @@ jobs:
           python -m pip install --disable-pip-version-check pytest jsonschema cryptography
           python -m pytest -q kernel runtime
 
+      - name: Run Foundation service contract tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh foundation/secuagentos-foundation/tests/test-foundation.sh
+          sh foundation/secuagentos-foundation/event-bus/tests/test-event-bus.sh
+          sh foundation/secuagentos-foundation/audit/tests/test-audit.sh
+          sh foundation/secuagentos-foundation/health/tests/test-health.sh
+          sh foundation/secuagentos-foundation/service-manager/tests/test-service-manager.sh
+
       - name: Static smoke contract
         run: sh tests/vm/smoke.sh
 
