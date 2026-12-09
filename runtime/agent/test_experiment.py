@@ -14,6 +14,7 @@ def spec(**overrides):
         benchmark_id="security-regression-v1",
         version="1.0.0",
         primary_metric="detection_score",
+        harness_digest="sha256:" + "f" * 64,
         direction="higher",
         minimum_improvement=0.02,
         protected_metrics=("precision",),
