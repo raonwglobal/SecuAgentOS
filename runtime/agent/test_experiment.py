@@ -68,11 +68,13 @@ def test_lower_is_better_metric_is_compared_in_correct_direction():
     assert result.primary_delta == pytest.approx(10)
 
 
-def test_rejects_missing_and_non_finite_metrics():
-    engine = ExperimentEngine(
-        spec(),
-        lambda digest, **kw: {"detection_score": float("nan"), "precision": 0.9},
-    )
+def test_rejects_missing_and_non_finite_candidate_metrics():
+    def runner(digest, **kw):
+        if kw["role"] == "baseline":
+            return {"detection_score": 0.80, "precision": 0.95}
+        return {"detection_score": float("nan"), "precision": 0.90}
+
+    engine = ExperimentEngine(spec(), runner)
     result = engine.evaluate("sha256:" + "0" * 64, candidate())
     assert result.status is ExperimentStatus.FAILED
     assert result.reason == "runner_or_metric_failure"
