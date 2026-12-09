@@ -29,6 +29,7 @@ class EvaluatorSpec:
     benchmark_id: str
     version: str
     primary_metric: str
+    harness_digest: str
     direction: str = "higher"
     minimum_improvement: float = 0.0
     protected_metrics: tuple[str, ...] = ()
@@ -37,6 +38,8 @@ class EvaluatorSpec:
     def __post_init__(self) -> None:
         if not self.benchmark_id.strip() or not self.version.strip() or not self.primary_metric.strip():
             raise ValueError("evaluator_identity_required")
+        if not isinstance(self.harness_digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", self.harness_digest):
+            raise ValueError("invalid_evaluator_harness_digest")
         if self.direction not in {"higher", "lower"}:
             raise ValueError("invalid_metric_direction")
         if not math.isfinite(self.minimum_improvement) or self.minimum_improvement < 0:
@@ -54,6 +57,7 @@ class EvaluatorSpec:
             "benchmark_id": self.benchmark_id,
             "version": self.version,
             "primary_metric": self.primary_metric,
+            "harness_digest": self.harness_digest,
             "direction": self.direction,
             "minimum_improvement": self.minimum_improvement,
             "protected_metrics": list(self.protected_metrics),
