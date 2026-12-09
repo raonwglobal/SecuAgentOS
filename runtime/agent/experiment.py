@@ -5,12 +5,16 @@ code itself and must only be wired to a Runtime-owned sandbox implementation.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 import hashlib
 import json
 import math
+import re
 from typing import Callable, Mapping, Protocol
+
+
+_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 class ExperimentStatus(str, Enum):
@@ -39,6 +43,8 @@ class EvaluatorSpec:
             raise ValueError("invalid_minimum_improvement")
         if not math.isfinite(self.maximum_regression) or self.maximum_regression < 0:
             raise ValueError("invalid_maximum_regression")
+        if len(set(self.protected_metrics)) != len(self.protected_metrics):
+            raise ValueError("duplicate_protected_metric")
         if self.primary_metric in self.protected_metrics:
             raise ValueError("primary_metric_cannot_be_protected")
 
@@ -111,6 +117,7 @@ class ExperimentEngine:
         self._candidate_count = 0
         self._evaluation_count = 0
         self._baseline_cache: dict[str, float] | None = None
+        self._baseline_digest: str | None = None
 
     @property
     def evaluator_digest(self) -> str:
@@ -121,11 +128,15 @@ class ExperimentEngine:
         return self._candidate_count, self._evaluation_count
 
     def establish_baseline(self, baseline_digest: str) -> Mapping[str, float]:
+        self._validate_digest(baseline_digest)
         if self._baseline_cache is not None:
+            if baseline_digest != self._baseline_digest:
+                raise ValueError("baseline_artifact_changed")
             return dict(self._baseline_cache)
         metrics = self._run(baseline_digest, "baseline")
         self._require_metrics(metrics)
         self._baseline_cache = dict(metrics)
+        self._baseline_digest = baseline_digest
         self._audit({"event": "baseline_established", "artifact_digest": baseline_digest,
                      "evaluator_digest": self._spec.digest})
         return dict(metrics)
@@ -133,8 +144,7 @@ class ExperimentEngine:
     def evaluate(self, baseline_digest: str, candidate: Candidate) -> ExperimentResult:
         if not candidate.candidate_id.strip() or not candidate.change_summary.strip():
             raise ValueError("candidate_identity_and_summary_required")
-        if not candidate.artifact_digest.startswith("sha256:"):
-            raise ValueError("candidate_artifact_digest_required")
+        self._validate_digest(candidate.artifact_digest)
         if self._candidate_count >= self._budget.max_candidates:
             raise RuntimeError("candidate_budget_exhausted")
         baseline = self.establish_baseline(baseline_digest)
@@ -160,6 +170,11 @@ class ExperimentEngine:
                          "error_type": type(exc).__name__, "evaluator_digest": self._spec.digest})
             return ExperimentResult(candidate.candidate_id, ExperimentStatus.FAILED, dict(baseline), {},
                                     None, self._spec.digest, "runner_or_metric_failure")
+
+    @staticmethod
+    def _validate_digest(digest: str) -> None:
+        if not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
+            raise ValueError("invalid_sha256_artifact_digest")
 
     def _run(self, digest: str, role: str) -> Mapping[str, float]:
         if self._evaluation_count >= self._budget.max_evaluations:
