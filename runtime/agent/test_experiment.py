@@ -94,3 +94,15 @@ def test_evaluator_spec_is_immutable_and_stably_hashed():
     with pytest.raises((AttributeError, TypeError)):
         definition.version = "2.0.0"
     assert definition.digest == spec().digest
+
+
+def test_rejects_malformed_artifact_digest_and_baseline_switch():
+    engine = ExperimentEngine(
+        spec(),
+        lambda digest, **kw: {"detection_score": 0.8, "precision": 0.95},
+    )
+    with pytest.raises(ValueError, match="invalid_sha256_artifact_digest"):
+        engine.evaluate("sha256:" + "0" * 64, candidate(digest="sha256:bad"))
+    engine.establish_baseline("sha256:" + "0" * 64)
+    with pytest.raises(ValueError, match="baseline_artifact_changed"):
+        engine.establish_baseline("sha256:" + "1" * 64)
