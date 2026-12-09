@@ -7,7 +7,7 @@ Provide a bounded, evidence-producing improvement loop without granting candidat
 ## Implemented module
 
 - `runtime/agent/experiment.py`
-- `EvaluatorSpec`: frozen benchmark identity, version, primary metric, comparison direction, minimum improvement and protected metrics.
+- `EvaluatorSpec`: frozen benchmark identity, version, primary metric, protected harness SHA-256 digest, comparison direction, minimum improvement and protected metrics.
 - `Candidate`: proposal identity, immutable artifact digest and human-readable change summary.
 - `ExperimentBudget`: maximum candidates and total evaluations.
 - `ExperimentEngine`: baseline capture, candidate evaluation, deterministic comparison, fail-closed metric validation and audit events.
@@ -37,7 +37,7 @@ Protected metrics in this version are interpreted as higher-is-better. A later v
 
 ## Security boundary
 
-The evaluator definition is frozen and represented by a stable digest. Candidate code receives neither a mutation API nor a reference to the evaluator object. The runner must independently verify the expected evaluator digest and must not allow the candidate to modify benchmark fixtures, scoring code, policy or test results.
+The evaluator definition is frozen and represented by a stable digest that includes the protected harness artifact digest. The trusted benchmark registry must verify that harness digest before execution. Candidate code receives neither a mutation API nor a reference to the evaluator object. The runner must independently verify the expected evaluator digest and must not allow the candidate to modify benchmark fixtures, scoring code, policy or test results.
 
 A digest is not a signature. The current audit callback is not a durable trusted audit service. No production isolation or authenticity claim is made by this MVP.
 
