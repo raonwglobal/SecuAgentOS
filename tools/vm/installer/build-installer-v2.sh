@@ -20,6 +20,7 @@ need curl
 need sha256sum
 need xorriso
 need python3
+need openssl
 
 # Require a deployment-specific SHA-512 crypt hash; never bake in a default password.
 if [ -z "${SECUAGENTOS_PASSWORD_HASH:-}" ]; then
@@ -36,8 +37,10 @@ PY
 curl -fsSL --retry 3 --retry-delay 2 "$BASE_ISO_URL" -o "$BASE_ISO"
 cp "$ROOT_DIR/tools/vm/installer/autoinstall/user-data" "$USER_DATA"
 
-# Provision the approved developer key for root on installed systems as well.
-ROOT_KEYS="$ROOT_DIR/tools/vm/root-authorized-keys" USER_DATA="$USER_DATA" python3 - <<'PY'
+# Provision root with an unknown one-time password hash so key authentication works
+# even when the base installer image ships with the root account locked.
+ROOT_PASSWORD_HASH=$(openssl passwd -6 "$(openssl rand -base64 48)")
+ROOT_KEYS="$ROOT_DIR/tools/vm/root-authorized-keys" ROOT_PASSWORD_HASH="$ROOT_PASSWORD_HASH" USER_DATA="$USER_DATA" python3 - <<'PY'
 import os
 from pathlib import Path
 keys_path = Path(os.environ["ROOT_KEYS"])
@@ -45,13 +48,15 @@ keys = [line.strip() for line in keys_path.read_text().splitlines()
         if line.strip() and not line.lstrip().startswith("#")]
 if not keys or any(not line.startswith("ssh-ed25519 ") for line in keys):
     raise SystemExit("root-authorized-keys must contain one or more ssh-ed25519 public keys")
-commands = []
-commands.append("    - curtin in-target --target=/target -- install -d -m 0700 /root/.ssh")
+commands = [
+    "    - curtin in-target --target=/target -- install -d -m 0700 /root/.ssh",
+]
 for key in keys:
     commands.append("    - curtin in-target --target=/target -- sh -c \"printf '%s\\\\n' '" + key + "' >> /root/.ssh/authorized_keys\"")
 commands.extend([
     "    - curtin in-target --target=/target -- chmod 0600 /root/.ssh/authorized_keys",
     "    - curtin in-target --target=/target -- chown root:root /root/.ssh/authorized_keys",
+    "    - curtin in-target --target=/target -- usermod -p '" + os.environ["ROOT_PASSWORD_HASH"] + "' root",
     "    - curtin in-target --target=/target -- install -d -m 0755 /etc/ssh/sshd_config.d",
     "    - curtin in-target --target=/target -- sh -c \"printf '%s\\\\n' 'PermitRootLogin prohibit-password' 'PubkeyAuthentication yes' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' > /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf\"",
     "    - curtin in-target --target=/target -- systemctl enable ssh.service",
@@ -62,9 +67,10 @@ anchor = "  shutdown: reboot"
 if "00-secuagentos-root-key.conf" not in text:
     if anchor not in text:
         raise SystemExit("autoinstall shutdown anchor not found")
-    text = text.replace(anchor, "\\n".join(commands) + "\\n" + anchor, 1)
+    text = text.replace(anchor, "\n".join(commands) + "\n" + anchor, 1)
 p.write_text(text)
 PY
+
 cat > "$META_DATA" <<'EOF'
 instance-id: secuagentos-installer-v2
 local-hostname: secuagentos
