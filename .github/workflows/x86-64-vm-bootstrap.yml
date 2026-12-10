@@ -109,9 +109,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          install -d -m 0700 .build/vm/ci-ssh
-          ssh-keygen -q -t ed25519 -N '' -C secuagentos-ci-root-ssh-test -f .build/vm/ci-ssh/id_ed25519
-          cat .build/vm/ci-ssh/id_ed25519.pub >> tools/vm/root-authorized-keys
+          install -d -m 0700 "$RUNNER_TEMP/secuagentos-ci-ssh"
+          ssh-keygen -q -t ed25519 -N '' -C secuagentos-ci-root-ssh-test -f "$RUNNER_TEMP/secuagentos-ci-ssh/id_ed25519"
+          cat "$RUNNER_TEMP/secuagentos-ci-ssh/id_ed25519.pub" >> tools/vm/root-authorized-keys
           chmod 0600 tools/vm/root-authorized-keys
           grep -q 'secuagentos-ci-root-ssh-test' tools/vm/root-authorized-keys
 
@@ -263,8 +263,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          key=.build/vm/ci-ssh/id_ed25519
-          trap 'rm -f "$key" "$key.pub"' EXIT
+          key="$RUNNER_TEMP/secuagentos-ci-ssh/id_ed25519"
+          trap 'rm -f "$key" "$key.pub"; rmdir "$RUNNER_TEMP/secuagentos-ci-ssh" 2>/dev/null || true' EXIT
           connected=0
           for attempt in $(seq 1 60); do
             if ssh -i "$key" -p 22222 \
