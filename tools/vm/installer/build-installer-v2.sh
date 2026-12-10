@@ -52,13 +52,13 @@ commands = [
     "    - curtin in-target --target=/target -- install -d -m 0700 /root/.ssh",
 ]
 for key in keys:
-    commands.append("    - curtin in-target --target=/target -- sh -c \"printf '%s\\\\n' '" + key + "' >> /root/.ssh/authorized_keys\"")
+    commands.append("    - curtin in-target --target=/target -- sh -c \"echo '" + key + "' >> /root/.ssh/authorized_keys\"")
 commands.extend([
     "    - curtin in-target --target=/target -- chmod 0600 /root/.ssh/authorized_keys",
     "    - curtin in-target --target=/target -- chown root:root /root/.ssh/authorized_keys",
     "    - curtin in-target --target=/target -- usermod -p '" + os.environ["ROOT_PASSWORD_HASH"] + "' root",
     "    - curtin in-target --target=/target -- install -d -m 0755 /etc/ssh/sshd_config.d",
-    "    - curtin in-target --target=/target -- sh -c \"printf '%s\\\\n' 'PermitRootLogin prohibit-password' 'PubkeyAuthentication yes' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' > /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf\"",
+    "    - curtin in-target --target=/target -- sh -c \"echo 'PermitRootLogin prohibit-password' > /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf && echo 'PubkeyAuthentication yes' >> /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf && echo 'PasswordAuthentication no' >> /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf && echo 'KbdInteractiveAuthentication no' >> /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf\"",
     "    - curtin in-target --target=/target -- systemctl enable ssh.service",
 ])
 p = Path(os.environ["USER_DATA"])
