@@ -56,6 +56,7 @@ EOF
 
 cat > "$WORK_DIR/seed/user-data" <<'EOF'
 #cloud-config
+disable_root: false
 # cloud-init is provisioning only. SecuAgentOS lifecycle/state is owned by systemd.
 write_files:
   - path: /usr/local/sbin/secuagentos-bootstrap
@@ -370,6 +371,7 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
+  - [systemctl, enable, --now, ssh.service]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, secuagentos-bootstrap.service]
   - [systemctl, enable, --now, secuagentos-foundation-integrate.service]
@@ -378,6 +380,39 @@ runcmd:
   - [systemctl, enable, --now, secuagentos-agent-runtime.service]
   - [systemctl, enable, --now, secuagentos-service-manager.service]
 EOF
+
+# Inject the explicitly authorized developer key into the root account at image-build time.
+ROOT_KEYS="$ROOT_DIR/tools/vm/root-authorized-keys" USER_DATA="$WORK_DIR/seed/user-data" python3 - <<'PY'
+import os
+from pathlib import Path
+keys_path = Path(os.environ["ROOT_KEYS"])
+keys = [line.strip() for line in keys_path.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")]
+if not keys or any(not line.startswith("ssh-ed25519 ") for line in keys):
+    raise SystemExit("root-authorized-keys must contain one or more ssh-ed25519 public keys")
+block = "\n".join([
+    "  - path: /root/.ssh/authorized_keys",
+    "    permissions: '0600'",
+    "    owner: root:root",
+    "    content: |",
+    *[f"      {line}" for line in keys],
+    "  - path: /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf",
+    "    permissions: '0644'",
+    "    owner: root:root",
+    "    content: |",
+    "      PermitRootLogin prohibit-password",
+    "      PubkeyAuthentication yes",
+    "      PasswordAuthentication no",
+    "      KbdInteractiveAuthentication no",
+])
+p = Path(os.environ["USER_DATA"])
+text = p.read_text()
+if "  - path: /root/.ssh/authorized_keys" not in text:
+    if "\\nruncmd:\\n" not in text:
+        raise SystemExit("cloud-init runcmd anchor not found")
+    text = text.replace("\\nruncmd:\\n", "\\n" + block + "\\nruncmd:\\n", 1)
+p.write_text(text)
+PY
 
 xorriso -as mkisofs -quiet -volid CIDATA -joliet -rock "$WORK_DIR/seed" -o "$SEED_ISO"
 sha256sum "$DISK_IMAGE" > "$DISK_IMAGE.sha256"
