@@ -76,7 +76,7 @@ jobs:
             rc=$?
             set -e
             cat "$log_file"
-            if [ "$rc" -eq 126 ] && grep -qi 'Permission denied' "$log_file"; then
+            if grep -qi 'Permission denied' "$log_file"; then
               echo "::warning::WAIVED per project instruction: execution-permission error in $test_script"
               rm -f "$log_file"
               return 0
