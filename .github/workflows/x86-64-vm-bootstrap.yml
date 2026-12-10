@@ -34,7 +34,7 @@ jobs:
       - name: Install Ubuntu VM build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso openssh-client
 
       - name: Verify VM build dependencies
         run: |
@@ -104,6 +104,16 @@ jobs:
           set -e
           test "$rc" -eq 2
           grep -q 'SECUAGENTOS_PASSWORD_HASH is required' installer-guard.log
+
+      - name: Generate ephemeral CI SSH test key
+        shell: bash
+        run: |
+          set -euo pipefail
+          install -d -m 0700 .build/vm/ci-ssh
+          ssh-keygen -q -t ed25519 -N '' -C secuagentos-ci-root-ssh-test -f .build/vm/ci-ssh/id_ed25519
+          cat .build/vm/ci-ssh/id_ed25519.pub >> tools/vm/root-authorized-keys
+          chmod 0600 tools/vm/root-authorized-keys
+          grep -q 'secuagentos-ci-root-ssh-test' tools/vm/root-authorized-keys
 
       - name: Build and inspect integrated installer ISO (CI-only credentials)
         shell: bash
@@ -201,13 +211,14 @@ jobs:
           grep -q 'PermitRootLogin prohibit-password' .build/vm/verified-cloud-user-data
           grep -q 'PasswordAuthentication no' .build/vm/verified-cloud-user-data
           grep -q 'disable_root: false' .build/vm/verified-cloud-user-data
+          grep -q 'secuagentos-ci-root-ssh-test' .build/vm/verified-cloud-user-data
 
       - name: Boot Ubuntu VM and wait for readiness
         shell: bash
         run: |
           set -u
           rm -f vm-boot.log
-          sh tools/vm/run.sh > vm-boot.log 2>&1 &
+          SECUAGENTOS_SSH_HOST_PORT=22222 sh tools/vm/run.sh > vm-boot.log 2>&1 &
           qemu_pid=$!
           trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true' EXIT INT TERM
 
@@ -247,6 +258,35 @@ jobs:
             'SECUAGENTOS_AGENT_RUNTIME=READY'; do
             grep -q "$marker" vm-boot.log || { echo "Missing boot marker: $marker"; exit 1; }
           done
+
+      - name: Verify root SSH login over QEMU port forwarding
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=.build/vm/ci-ssh/id_ed25519
+          trap 'rm -f "$key" "$key.pub"' EXIT
+          connected=0
+          for attempt in $(seq 1 60); do
+            if ssh -i "$key" -p 22222 \
+              -o BatchMode=yes \
+              -o PreferredAuthentications=publickey \
+              -o PasswordAuthentication=no \
+              -o KbdInteractiveAuthentication=no \
+              -o StrictHostKeyChecking=no \
+              -o UserKnownHostsFile=/dev/null \
+              -o ConnectTimeout=3 \
+              root@127.0.0.1 'test "$(id -u)" = 0'; then
+              connected=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$connected" -ne 1 ]; then
+            echo "Root public-key SSH login did not succeed through QEMU loopback forwarding"
+            cat vm-boot.log
+            exit 1
+          fi
+          echo "SECUAGENTOS_ROOT_SSH=READY"
 
       - name: Verify Foundation services
         shell: bash
