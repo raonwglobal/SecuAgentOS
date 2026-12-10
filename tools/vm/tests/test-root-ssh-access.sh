@@ -14,6 +14,8 @@ grep -q '/root/.ssh/authorized_keys' "$BUILD"
 grep -q 'PermitRootLogin prohibit-password' "$BUILD"
 grep -q 'PasswordAuthentication no' "$BUILD"
 grep -q 'ssh.service' "$BUILD"
+grep -q 'ROOT_PASSWORD_HASH' "$BUILD"
+grep -q 'usermod -p' "$INSTALLER"
 grep -q 'root-authorized-keys' "$INSTALLER"
 grep -q '00-secuagentos-root-key.conf' "$INSTALLER"
 echo 'SecuAgentOS root SSH key provisioning contract: PASS'
