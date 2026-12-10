@@ -14,9 +14,20 @@ permissions:
 
 jobs:
   vm-bootstrap:
-    runs-on: ubuntu-latest
+    # Configure the repository variable SECUAGENTOS_QEMU_RUNNER_LABELS with a
+    # JSON array, e.g. ["self-hosted","linux","x64","qemu"]. The default is
+    # GitHub-hosted Ubuntu. Fork PRs are always forced onto GitHub-hosted
+    # runners because self-hosted machines must never execute untrusted forks.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && fromJSON('["ubuntu-latest"]') || fromJSON(vars.SECUAGENTOS_QEMU_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 60
     steps:
+      - name: Report selected runner
+        shell: bash
+        run: |
+          echo "Runner name: ${RUNNER_NAME:-unknown}"
+          echo "Runner OS: ${RUNNER_OS:-unknown}"
+          echo "Runner architecture: ${RUNNER_ARCH:-unknown}"
+
       - name: Checkout
         uses: actions/checkout@v4
 
