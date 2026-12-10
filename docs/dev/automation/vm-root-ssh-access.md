@@ -6,14 +6,14 @@ The x86-64 cloud VM image and the integrated installer both provision the explic
 
 - Root SSH access is public-key-only: `PermitRootLogin prohibit-password`.
 - Password and keyboard-interactive SSH authentication are disabled.
-- The guest stores the key in `/root/.ssh/authorized_keys` with mode `0600`; the directory is root-owned and restricted.
+- The guest stores the key in `/root/.ssh/authorized_keys` with mode `0600`; the directory is root-owned and restricted. A one-time high-entropy random root password hash is generated during image creation to ensure the account is not locked; its plaintext is discarded, and SSH password authentication remains disabled.
 - The SSH service is enabled during first boot / installation.
 - No private key, password, or deploy credential is included in the repository.
 - Anyone holding the matching private key can obtain root access to images built from this repository. Remove or rotate the public key when the external developer's access should end, then rebuild and redistribute the image.
 
 ## QEMU access
 
-The default QEMU user-mode network is NAT-isolated. For local host access, start QEMU with TCP port forwarding for guest port 22 (the launcher exposes this through `SECUAGENTOS_SSH_HOST_PORT`; default 2222). Connect with:
+The default QEMU user-mode network is NAT-isolated. The QEMU launcher binds guest port 22 only to host loopback at `127.0.0.1:2222`. Change the local port with `SECUAGENTOS_SSH_HOST_PORT`. Connect with:
 
 ```sh
 ssh -p 2222 root@127.0.0.1
