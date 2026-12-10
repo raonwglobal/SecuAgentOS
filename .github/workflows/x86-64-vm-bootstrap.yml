@@ -220,7 +220,8 @@ jobs:
           rm -f vm-boot.log
           SECUAGENTOS_SSH_HOST_PORT=22222 sh tools/vm/run.sh > vm-boot.log 2>&1 &
           qemu_pid=$!
-          trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true' EXIT INT TERM
+          key="$RUNNER_TEMP/secuagentos-ci-ssh/id_ed25519"
+          trap 'kill "$qemu_pid" 2>/dev/null || true; wait "$qemu_pid" 2>/dev/null || true; rm -f "$key" "$key.pub"; rmdir "$RUNNER_TEMP/secuagentos-ci-ssh" 2>/dev/null || true' EXIT INT TERM
 
           deadline=$((SECONDS + 240))
           ready=0
@@ -259,12 +260,8 @@ jobs:
             grep -q "$marker" vm-boot.log || { echo "Missing boot marker: $marker"; exit 1; }
           done
 
-      - name: Verify root SSH login over QEMU port forwarding
-        shell: bash
-        run: |
-          set -euo pipefail
+          # Keep QEMU alive while exercising a real root login through its loopback port forward.
           key="$RUNNER_TEMP/secuagentos-ci-ssh/id_ed25519"
-          trap 'rm -f "$key" "$key.pub"; rmdir "$RUNNER_TEMP/secuagentos-ci-ssh" 2>/dev/null || true' EXIT
           connected=0
           for attempt in $(seq 1 60); do
             if ssh -i "$key" -p 22222 \
