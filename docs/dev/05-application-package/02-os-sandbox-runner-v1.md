@@ -9,7 +9,7 @@ The systemd-backed execution adapter, Package Manager execution hook, VM image p
 - Package activation stores an install root constrained beneath the configured package store.
 - PackageManager executes only ACTIVATED packages and requires an injected OS sandbox runner.
 - A package executable must be an absolute executable file contained inside the verified package root.
-- The package tree is bind-mounted read-only; only a fresh per-run workspace is writable.
+- Staged package trees are sealed to directory mode 0555 and file mode 0444/0555 (executable bit preserved, all write/special bits removed), so the per-run DynamicUser can read/execute but cannot modify package payloads. The package tree is also bind-mounted read-only; only a fresh per-run workspace is writable.
 - Each transient unit receives a unique DynamicUser identity and systemd-managed RuntimeDirectory with mode 0700; concurrent package executions do not share a static UID.
 - Commands are passed as argv with shell disabled. Environment variables are denied by default.
 - The systemd service runs as the unique transient systemd DynamicUser identity per invocation.

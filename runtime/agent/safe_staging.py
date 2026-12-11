@@ -1,4 +1,4 @@
-"""Bounded tar extraction: regular files/directories only, no links or traversal."""
+"""Bounded tar extraction with safe paths and a sealed, read-only package tree."""
 from __future__ import annotations
 import os, shutil, tarfile
 from pathlib import Path, PurePosixPath
@@ -39,6 +39,13 @@ def safe_extract_tar(archive_path,destination,*,max_files=2048,max_total_bytes=5
                             dst.write(chunk); remaining-=len(chunk)
                 finally:
                     if fd>=0: os.close(fd)
+                os.chmod(out, 0o555 if (m.mode & 0o111) else 0o444)
+        # Package payloads must be readable by the per-run DynamicUser, but
+        # never writable by the package process. Strip all write/special bits.
+        for current, directories, files in os.walk(root, topdown=False):
+            for directory in directories:
+                os.chmod(Path(current) / directory, 0o555)
+            os.chmod(Path(current), 0o555)
         return target
     except Exception:
         shutil.rmtree(target,ignore_errors=True)

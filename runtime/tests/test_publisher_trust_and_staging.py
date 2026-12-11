@@ -42,3 +42,23 @@ def test_symlink_rejected(tmp_path):
     with tarfile.open(archive,"w") as tar:
         info=tarfile.TarInfo("link"); info.type=tarfile.SYMTYPE; info.linkname="../../outside"; tar.addfile(info)
     with pytest.raises(ValueError,match="archive_entry_type_rejected"): safe_extract_tar(archive,tmp_path/"stage")
+
+
+def test_staged_package_is_readable_and_sealed_for_dynamic_user(tmp_path):
+    import stat
+    archive = tmp_path / "sealed.tar"
+    with tarfile.open(archive, "w") as tar:
+        executable = tarfile.TarInfo("pkg/bin/agent")
+        executable.mode = 0o755
+        executable.size = 2
+        tar.addfile(executable, io.BytesIO(b"ok"))
+        data = tarfile.TarInfo("pkg/readme.txt")
+        data.mode = 0o666
+        data.size = 2
+        tar.addfile(data, io.BytesIO(b"ok"))
+    root = safe_extract_tar(archive, tmp_path / "sealed")
+    package = root / "pkg"
+    assert stat.S_IMODE(root.stat().st_mode) == 0o555
+    assert stat.S_IMODE(package.stat().st_mode) == 0o555
+    assert stat.S_IMODE((package / "bin" / "agent").stat().st_mode) == 0o555
+    assert stat.S_IMODE((package / "readme.txt").stat().st_mode) == 0o444
