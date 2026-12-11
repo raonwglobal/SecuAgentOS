@@ -129,6 +129,8 @@ jobs:
           xorriso -indev "$iso" -ls /nocloud/ | tee installer-iso-seed.log
           grep -q 'user-data' installer-iso-seed.log
           grep -q 'meta-data' installer-iso-seed.log
+          xorriso -osirrox on -indev "$iso" -extract /nocloud/user-data .build/vm/installer-v2/verified-installer-user-data
+          grep -q '/opt/secuagentos/packages' .build/vm/installer-v2/verified-installer-user-data
           xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg .build/vm/installer-v2/verified-grub.cfg
           grep -q 'autoinstall' .build/vm/installer-v2/verified-grub.cfg
           grep -q 'ds=nocloud' .build/vm/installer-v2/verified-grub.cfg
@@ -211,6 +213,7 @@ jobs:
           grep -q 'PermitRootLogin prohibit-password' .build/vm/verified-cloud-user-data
           grep -q 'PasswordAuthentication no' .build/vm/verified-cloud-user-data
           grep -q 'disable_root: false' .build/vm/verified-cloud-user-data
+          grep -q '/opt/secuagentos/packages' .build/vm/verified-cloud-user-data
           grep -q 'secuagentos-ci-root-ssh-test' .build/vm/verified-cloud-user-data
 
       - name: Boot Ubuntu VM and wait for readiness
@@ -284,6 +287,7 @@ jobs:
             exit 1
           fi
           echo "SECUAGENTOS_ROOT_SSH=READY"
+          ssh -i "$key" -p 22222 -o BatchMode=yes -o PreferredAuthentications=publickey -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1 'bash -s' < tools/vm/tests/test-os-sandbox.sh
 
       - name: Verify Foundation services
         shell: bash

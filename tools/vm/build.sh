@@ -372,6 +372,7 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
+  - [install, -d, -o, root, -g, root, -m, '0755', /opt/secuagentos/packages]
   - [systemctl, enable, --now, ssh.service]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, secuagentos-bootstrap.service]

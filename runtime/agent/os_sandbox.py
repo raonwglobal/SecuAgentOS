@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+import secrets
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 from typing import Mapping, Sequence
 
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -55,23 +55,17 @@ class SystemdSandboxRunner:
     def __init__(
         self,
         *,
-        workspace_root: str | Path = "/var/lib/secuagentos/sandbox",
         systemd_run: str = "/usr/bin/systemd-run",
-        sandbox_user: str = "secuagent-sandbox",
         limits: SandboxLimits = SandboxLimits(),
         allowed_environment: Sequence[str] = ("LANG", "LC_ALL", "TZ"),
     ) -> None:
-        if not isinstance(sandbox_user, str) or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", sandbox_user):
-            raise ValueError("invalid_sandbox_user")
         binary = Path(systemd_run)
         if not binary.is_absolute() or not binary.name:
             raise ValueError("systemd_run_must_be_absolute")
         keys = tuple(allowed_environment)
         if len(set(keys)) != len(keys) or any(not isinstance(k, str) or not _ENV_KEY.fullmatch(k) for k in keys):
             raise ValueError("invalid_environment_allowlist")
-        self._workspace_root = Path(workspace_root)
         self._systemd_run = str(binary)
-        self._sandbox_user = sandbox_user
         self._limits = limits
         self._allowed_environment = frozenset(keys)
 
@@ -106,16 +100,19 @@ class SystemdSandboxRunner:
         except ValueError as exc:
             raise ValueError("executable_outside_package_root") from exc
 
-        clean_env = self._clean_environment(environment or {})
-        self._workspace_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        root = self._workspace_root.resolve(strict=True)
-        if not root.is_dir():
-            raise ValueError("workspace_root_must_be_directory")
-        workspace = Path(tempfile.mkdtemp(prefix="run-", dir=root))
-        os.chmod(workspace, 0o700)
+        clean_env = self._clean_environment({} if environment is None else environment)
+        # A unique transient unit gets a unique systemd DynamicUser identity and
+        # RuntimeDirectory. This prevents concurrent package runs sharing a UID.
+        run_id = secrets.token_hex(12)
+        runtime_dir = f"secuagentos-sandbox-{run_id}"
+        workspace = Path("/run") / runtime_dir
         command = [
             self._systemd_run, "--quiet", "--wait", "--pipe", "--collect",
-            "--service-type=exec", f"--uid={self._sandbox_user}",
+            f"--unit={runtime_dir}.service", "--service-type=exec",
+            "--property=DynamicUser=yes",
+            f"--property=RuntimeDirectory={runtime_dir}",
+            "--property=RuntimeDirectoryMode=0700",
+            "--property=RuntimeDirectoryPreserve=no",
             f"--working-directory={workspace}",
             "--property=NoNewPrivileges=yes",
             "--property=ProtectSystem=strict",
@@ -125,6 +122,10 @@ class SystemdSandboxRunner:
             "--property=ProtectKernelTunables=yes",
             "--property=ProtectKernelModules=yes",
             "--property=ProtectControlGroups=yes",
+            "--property=ProtectProc=invisible",
+            "--property=ProcSubset=pid",
+            "--property=RestrictNamespaces=yes",
+            "--property=SystemCallArchitectures=native",
             "--property=RestrictSUIDSGID=yes",
             "--property=LockPersonality=yes",
             "--property=CapabilityBoundingSet=",

@@ -116,3 +116,37 @@ def test_tool_adapter_forwards_gateway_request_and_normalizes_failure():
     assert client.calls == [("endpoint.isolate", "host-01", {"reason": "malware"})]
     with pytest.raises(ShirudoUnavailable):
         ShirudoToolAdapter(Client(fail=True)).execute(Request())
+
+
+
+def test_shirudo_action_is_registered_through_tool_gateway():
+    from kernel.security.control import MemoryAuditSink, SecurityController, StaticPolicy
+    from runtime.integration.shirudo import register_shirudo_tool_adapter
+    from runtime.tool.gateway import ToolGateway, ToolRequest
+
+    audit = MemoryAuditSink()
+    gateway = ToolGateway(
+        SecurityController(StaticPolicy(("endpoint.isolate",)), audit),
+        capability_provider=lambda principal: frozenset({"endpoint.isolate"}),
+        execution_state_provider=lambda principal: True,
+        tool_provider=lambda principal: frozenset({"shirudo.endpoint.isolate"}),
+    )
+    client = Client()
+    adapter = ShirudoToolAdapter(client)
+    register_shirudo_tool_adapter(
+        gateway, tool="shirudo.endpoint.isolate",
+        required_capability="endpoint.isolate", adapter=adapter,
+    )
+    denied = gateway.execute(ToolRequest(
+        "shirudo-1", "agent-sec", "shirudo.endpoint.isolate",
+        "endpoint.isolate", "host-01", approved=False,
+    ))
+    assert not denied.success
+    assert denied.error == "approval_required"
+    assert client.calls == []
+    allowed = gateway.execute(ToolRequest(
+        "shirudo-2", "agent-sec", "shirudo.endpoint.isolate",
+        "endpoint.isolate", "host-01", approved=True,
+    ))
+    assert allowed.success
+    assert client.calls == [("endpoint.isolate", "host-01", {})]

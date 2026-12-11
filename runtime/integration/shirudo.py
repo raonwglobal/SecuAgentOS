@@ -113,6 +113,21 @@ class ShirudoEventAdapter:
         return len(events)
 
 
+class ToolGatewayRegistrar(Protocol):
+    def register(self, tool: str, required_capability: str, adapter: Any,
+                 verifier: Any = None) -> None: ...
+
+
+def register_shirudo_tool_adapter(
+    gateway: ToolGatewayRegistrar, *, tool: str, required_capability: str,
+    adapter: "ShirudoToolAdapter", verifier: Any = None,
+) -> None:
+    """Register a Shirudo action only behind the OS policy/capability gateway."""
+    if not tool or not required_capability:
+        raise ValueError("shirudo_tool_and_capability_required")
+    gateway.register(tool, required_capability, adapter, verifier)
+
+
 class ShirudoToolAdapter:
     """ToolGateway adapter for Shirudo response operations.
 
