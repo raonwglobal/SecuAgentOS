@@ -62,3 +62,7 @@ def test_staged_package_is_readable_and_sealed_for_dynamic_user(tmp_path):
     assert stat.S_IMODE(package.stat().st_mode) == 0o555
     assert stat.S_IMODE((package / "bin" / "agent").stat().st_mode) == 0o555
     assert stat.S_IMODE((package / "readme.txt").stat().st_mode) == 0o444
+    # Restore owner write access so pytest can remove its temporary directory.
+    (package / "bin").chmod(0o755)
+    package.chmod(0o755)
+    root.chmod(0o755)
