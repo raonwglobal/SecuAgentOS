@@ -19,6 +19,7 @@ need curl
 need sha256sum
 need xorriso
 need qemu-img
+need openssl
 
 rm -rf "$OUT_DIR"
 mkdir -p "$WORK_DIR/seed"
@@ -56,6 +57,7 @@ EOF
 
 cat > "$WORK_DIR/seed/user-data" <<'EOF'
 #cloud-config
+disable_root: false
 # cloud-init is provisioning only. SecuAgentOS lifecycle/state is owned by systemd.
 write_files:
   - path: /usr/local/sbin/secuagentos-bootstrap
@@ -370,6 +372,8 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
+  - [install, -d, -o, root, -g, root, -m, '0755', /opt/secuagentos/packages]
+  - [systemctl, enable, --now, ssh.service]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, secuagentos-bootstrap.service]
   - [systemctl, enable, --now, secuagentos-foundation-integrate.service]
@@ -378,6 +382,52 @@ runcmd:
   - [systemctl, enable, --now, secuagentos-agent-runtime.service]
   - [systemctl, enable, --now, secuagentos-service-manager.service]
 EOF
+
+# Provision root with a one-time random password hash (password SSH remains disabled),
+# then install the approved developer key. The random plaintext is never persisted.
+ROOT_PASSWORD_HASH=$(openssl passwd -6 "$(openssl rand -base64 48)")
+ROOT_KEYS="$ROOT_DIR/tools/vm/root-authorized-keys" ROOT_PASSWORD_HASH="$ROOT_PASSWORD_HASH" USER_DATA="$WORK_DIR/seed/user-data" python3 - <<'PY'
+import os
+from pathlib import Path
+keys_path = Path(os.environ["ROOT_KEYS"])
+keys = [line.strip() for line in keys_path.read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")]
+if not keys or any(not line.startswith("ssh-ed25519 ") for line in keys):
+    raise SystemExit("root-authorized-keys must contain one or more ssh-ed25519 public keys")
+p = Path(os.environ["USER_DATA"])
+text = p.read_text()
+if "  - path: /root/.ssh/authorized_keys" not in text:
+    block = "\n".join([
+        "  - path: /root/.ssh/authorized_keys",
+        "    permissions: '0600'",
+        "    owner: root:root",
+        "    content: |",
+        *[f"      {line}" for line in keys],
+        "  - path: /etc/ssh/sshd_config.d/00-secuagentos-root-key.conf",
+        "    permissions: '0644'",
+        "    owner: root:root",
+        "    content: |",
+        "      PermitRootLogin prohibit-password",
+        "      PubkeyAuthentication yes",
+        "      PasswordAuthentication no",
+        "      KbdInteractiveAuthentication no",
+    ])
+    anchor = "\nruncmd:\n"
+    if anchor not in text:
+        raise SystemExit("cloud-init runcmd anchor not found")
+    text = text.replace(anchor, "\n" + block + anchor, 1)
+hash_block = "\n".join([
+    "chpasswd:",
+    "  expire: false",
+    "  users:",
+    "    - name: root",
+    "      password: '" + os.environ["ROOT_PASSWORD_HASH"] + "'",
+    "      type: hash",
+    "ssh_pwauth: false",
+])
+text = text.replace("#cloud-config\n", "#cloud-config\n" + hash_block + "\n", 1)
+p.write_text(text)
+PY
 
 xorriso -as mkisofs -quiet -volid CIDATA -joliet -rock "$WORK_DIR/seed" -o "$SEED_ISO"
 sha256sum "$DISK_IMAGE" > "$DISK_IMAGE.sha256"

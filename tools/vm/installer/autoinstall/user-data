@@ -21,4 +21,6 @@ autoinstall:
     - ca-certificates
   late-commands:
     - curtin in-target --target=/target -- mkdir -p /opt/secuagentos /etc/secuagentos /var/lib/secuagentos /var/log/secuagentos
+    - curtin in-target --target=/target -- chmod 0755 /var/lib/secuagentos
+    - curtin in-target --target=/target -- install -d -o root -g root -m 0755 /opt/secuagentos/packages
   shutdown: reboot

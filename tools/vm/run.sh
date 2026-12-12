@@ -34,6 +34,11 @@ if [ -z "$ACCEL" ]; then
 fi
 echo "QEMU accelerator: $ACCEL" >&2
 
+SSH_HOST_PORT="${SECUAGENTOS_SSH_HOST_PORT:-2222}"
+case "$SSH_HOST_PORT" in ""|*[!0-9]*) echo "invalid SECUAGENTOS_SSH_HOST_PORT" >&2; exit 2;; esac
+[ "$SSH_HOST_PORT" -ge 1 ] && [ "$SSH_HOST_PORT" -le 65535 ] || { echo "SSH host port must be 1..65535" >&2; exit 2; }
+echo "QEMU SSH forwarding: 127.0.0.1:${SSH_HOST_PORT} -> guest:22" >&2
+
 tmp_dir=""
 cleanup() { [ -z "$tmp_dir" ] || rm -rf "$tmp_dir"; }
 trap cleanup EXIT INT TERM
@@ -62,6 +67,8 @@ exec qemu-system-x86_64 \
   $FIRMWARE_ARGS \
   -drive "if=virtio,format=qcow2,file=$DISK_IMAGE" \
   -drive "if=virtio,media=cdrom,format=raw,file=$SEED_ISO" \
+  -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_HOST_PORT}-:22" \
+  -device virtio-net-pci,netdev=net0 \
   -boot order=c,menu=off \
   -display none \
   -monitor none \

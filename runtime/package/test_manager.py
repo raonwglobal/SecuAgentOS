@@ -1,5 +1,11 @@
+import pytest
 from runtime.package.manager import PackageManager, PackageManifest, PackageState, RecoveryApproval
 from kernel.security.control import MemoryAuditSink
+import base64
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from runtime.agent.publisher_trust import PublisherTrustStore
+from runtime.package.manager import PublisherTrustVerifier
 
 class Trust:
     def __init__(self, valid=True): self.valid = valid
@@ -203,3 +209,111 @@ def test_quarantine_recovery_requires_auditable_approval_fields():
         else:
             raise AssertionError("recovery requires approver and reason")
 
+
+
+class FakeSandbox:
+    def __init__(self): self.calls = []
+    def run(self, argv, *, package_root, timeout_seconds=None, environment=None):
+        self.calls.append((tuple(argv), package_root, timeout_seconds, environment))
+        return type("Result", (), {"returncode": 0})()
+
+
+def test_package_execution_requires_activation_and_uses_os_sandbox(tmp_path):
+    store = tmp_path / "packages"
+    package_root = store / "secuagent"
+    package_root.mkdir(parents=True)
+    executable = package_root / "agent"
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    executable.chmod(0o755)
+    sandbox = FakeSandbox()
+    audit = MemoryAuditSink()
+    pm = PackageManager(Trust(), Runtime(), audit, sandbox_runner=sandbox, package_store_root=store)
+    pm.discover(manifest()); pm.verify("secuagent"); pm.stage("secuagent")
+    pm.install("secuagent", package_root=package_root)
+    with pytest.raises(PermissionError, match="invalid_package_state:INSTALLED"):
+        pm.execute("secuagent", [str(executable)])
+    pm.activate("secuagent")
+    result = pm.execute("secuagent", [str(executable)], timeout_seconds=30)
+    assert result.returncode == 0
+    assert sandbox.calls[0][1] == package_root.resolve()
+    assert audit.records[-1]["event"] == "execution_completed"
+
+
+def test_package_execution_fails_closed_without_sandbox_or_managed_root(tmp_path):
+    store = tmp_path / "packages"
+    package_root = store / "secuagent"
+    package_root.mkdir(parents=True)
+    pm = PackageManager(Trust(), Runtime(), MemoryAuditSink(), package_store_root=store)
+    pm.discover(manifest()); pm.verify("secuagent"); pm.stage("secuagent")
+    pm.install("secuagent", package_root=package_root); pm.activate("secuagent")
+    with pytest.raises(RuntimeError, match="os_sandbox_unavailable"):
+        pm.execute("secuagent", ["/bin/true"])
+
+    sandbox = FakeSandbox()
+    pm2 = PackageManager(Trust(), Runtime(), MemoryAuditSink(), sandbox_runner=sandbox, package_store_root=store)
+    pm2.discover(manifest()); pm2.verify("secuagent"); pm2.stage("secuagent")
+    pm2.install("secuagent"); pm2.activate("secuagent")
+    with pytest.raises(RuntimeError, match="package_install_root_unavailable"):
+        pm2.execute("secuagent", ["/bin/true"])
+
+
+def test_package_install_rejects_path_outside_managed_store(tmp_path):
+    store = tmp_path / "packages"; store.mkdir()
+    outside = tmp_path / "outside"; outside.mkdir()
+    pm = PackageManager(Trust(), Runtime(), MemoryAuditSink(), package_store_root=store)
+    pm.discover(manifest()); pm.verify("secuagent"); pm.stage("secuagent")
+    with pytest.raises(ValueError, match="package_install_root_outside_store"):
+        pm.install("secuagent", package_root=outside)
+
+
+def test_os_package_manager_factory_binds_systemd_sandbox(tmp_path):
+    from runtime.package.bootstrap import create_os_package_manager
+    from runtime.agent.os_sandbox import SystemdSandboxRunner
+    pm = create_os_package_manager(
+        Trust(), Runtime(), MemoryAuditSink(),
+        systemd_run="/usr/bin/systemd-run", package_store_root=tmp_path / "packages",
+    )
+    assert isinstance(pm._sandbox_runner, SystemdSandboxRunner)
+    assert pm._package_store_root == (tmp_path / "packages").resolve()
+
+
+def test_package_manager_trust_verifier_uses_scoped_ed25519_publisher_key():
+    private = Ed25519PrivateKey.generate()
+    public = private.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    digest = "sha256:" + "a" * 64
+    signature = base64.b64encode(private.sign(digest.encode("ascii"))).decode("ascii")
+    store = PublisherTrustStore({
+        "publisher-key-1": {
+            "publisher": "raonwglobal",
+            "public_key": base64.b64encode(public).decode("ascii"),
+            "allowed_packages": ["secuagent"],
+        }
+    })
+    verifier = PublisherTrustVerifier(store)
+    signed = PackageManifest(
+        "secuagent", "1.0.0", "security-application", "0.5.0",
+        publisher="raonwglobal", signature=signature,
+        artifact_digest=digest, signing_key_id="publisher-key-1",
+    )
+    assert verifier.verify(signed)
+    pm = PackageManager(verifier, Runtime(), MemoryAuditSink())
+    pm.discover(signed)
+    assert pm.verify("secuagent").state is PackageState.VERIFIED
+    tampered = PackageManifest(
+        "secuagent", "1.0.0", "security-application", "0.5.0",
+        publisher="raonwglobal", signature=signature,
+        artifact_digest="sha256:" + "b" * 64, signing_key_id="publisher-key-1",
+    )
+    assert not verifier.verify(tampered)
+    pm_bad = PackageManager(verifier, Runtime(), MemoryAuditSink())
+    pm_bad.discover(tampered)
+    assert pm_bad.verify("secuagent").state is PackageState.REJECTED
+    wrong_scope = PackageManifest(
+        "other-package", "1.0.0", "security-application", "0.5.0",
+        publisher="raonwglobal", signature=signature,
+        artifact_digest=digest, signing_key_id="publisher-key-1",
+    )
+    assert not verifier.verify(wrong_scope)
