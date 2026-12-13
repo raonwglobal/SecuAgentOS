@@ -2,7 +2,9 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Mapping, Protocol
+from pathlib import Path
+from datetime import datetime
+from typing import Mapping, Protocol, Sequence
 
 class PackageState(str, Enum):
     DISCOVERED = "DISCOVERED"
@@ -29,11 +31,14 @@ class PackageManifest:
     network: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     publisher: str | None = None
     signature: str | None = None
+    artifact_digest: str | None = None
+    signing_key_id: str | None = None
 
 @dataclass
 class PackageRecord:
     manifest: PackageManifest
     state: PackageState = PackageState.DISCOVERED
+    install_root: Path | None = None
 
 @dataclass(frozen=True)
 class RecoveryApproval:
@@ -54,6 +59,31 @@ class RecoveryApprovalVerifier(Protocol):
     """Verifies an opaque approval credential and its package/reason scope."""
     def verify(self, approval: RecoveryApproval, package_name: str, reason: str) -> bool: ...
 
+class PublisherTrustStoreProtocol(Protocol):
+    def verify(self, *, key_id: str, publisher: str, package_id: str,
+               artifact_digest: str, signature_b64: str, now: datetime | None = None) -> bool: ...
+
+class PublisherTrustVerifier:
+    """Adapt the OS-owned Ed25519 publisher trust store to PackageManager."""
+    def __init__(self, trust_store: PublisherTrustStoreProtocol) -> None:
+        self._trust_store = trust_store
+
+    def verify(self, manifest: PackageManifest) -> bool:
+        if not all((manifest.publisher, manifest.signing_key_id,
+                    manifest.artifact_digest, manifest.signature)):
+            return False
+        return self._trust_store.verify(
+            key_id=manifest.signing_key_id,
+            publisher=manifest.publisher,
+            package_id=manifest.name,
+            artifact_digest=manifest.artifact_digest,
+            signature_b64=manifest.signature,
+        )
+
+class PackageExecutionSandbox(Protocol):
+    def run(self, argv: Sequence[str], *, package_root: str | Path,
+            timeout_seconds: int | None = None, environment: Mapping[str, str] | None = None) -> object: ...
+
 class PackageSandbox:
     def context(self, manifest: PackageManifest) -> Mapping[str, object]:
         return {
@@ -68,9 +98,13 @@ class PackageManager:
     def __init__(
         self, trust: TrustVerifier, runtime: RuntimeCompatibility, audit: PackageAudit,
         recovery_approval_verifier: RecoveryApprovalVerifier | None = None,
+        sandbox_runner: PackageExecutionSandbox | None = None,
+        package_store_root: str | Path = "/opt/secuagentos/packages",
     ) -> None:
         self._trust, self._runtime, self._audit = trust, runtime, audit
         self._recovery_approval_verifier = recovery_approval_verifier
+        self._sandbox_runner = sandbox_runner
+        self._package_store_root = Path(package_store_root).resolve()
         self._packages: dict[str, PackageRecord] = {}
 
     def discover(self, manifest: PackageManifest) -> PackageRecord:
@@ -103,8 +137,17 @@ class PackageManager:
         self._audit.append({"package": name, "state": record.state.value, "event": "stage"})
         return record
 
-    def install(self, name: str) -> PackageRecord:
+    def install(self, name: str, package_root: str | Path | None = None) -> PackageRecord:
         record = self._packages[name]; self._require(record, PackageState.STAGED)
+        if package_root is not None:
+            resolved = Path(package_root).resolve(strict=True)
+            if not resolved.is_dir():
+                raise ValueError("package_install_root_must_be_directory")
+            try:
+                resolved.relative_to(self._package_store_root)
+            except ValueError as exc:
+                raise ValueError("package_install_root_outside_store") from exc
+            record.install_root = resolved
         record.state = PackageState.INSTALLED
         self._audit.append({"package": name, "state": record.state.value, "event": "install"})
         return record
@@ -186,6 +229,30 @@ class PackageManager:
             "approved_by": approval.approver_id,
         })
         return record
+
+    def execute(self, name: str, argv: Sequence[str], *, timeout_seconds: int | None = None,
+                environment: Mapping[str, str] | None = None) -> object:
+        record = self._packages[name]
+        self._require(record, PackageState.ACTIVATED)
+        if self._sandbox_runner is None:
+            self._audit.append({"package": name, "event": "execution_denied", "reason": "os_sandbox_unavailable"})
+            raise RuntimeError("os_sandbox_unavailable")
+        if record.install_root is None:
+            self._audit.append({"package": name, "event": "execution_denied", "reason": "package_install_root_unavailable"})
+            raise RuntimeError("package_install_root_unavailable")
+        try:
+            result = self._sandbox_runner.run(
+                argv, package_root=record.install_root,
+                timeout_seconds=timeout_seconds, environment=environment,
+            )
+        except Exception as exc:
+            self._audit.append({"package": name, "event": "execution_failed", "error_type": type(exc).__name__})
+            raise
+        self._audit.append({
+            "package": name, "event": "execution_completed",
+            "returncode": getattr(result, "returncode", None),
+        })
+        return result
 
     def get(self, name: str) -> PackageRecord:
         return self._packages[name]

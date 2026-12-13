@@ -16,7 +16,9 @@ Current development baseline:
 - Security Control Plane and policy enforcement primitives implemented
 - Agent Runtime lifecycle implemented
 - Package Manager and application sandbox contract implemented
-- Package → Agent Runtime → Tool Gateway integration implemented
+- Package → Agent Runtime → Tool Gateway integration prototype implemented
+- Foundation shell services provide initial state, event, audit, health and service-manager contracts
+- Shirudo transport-neutral adapter SPI and SecuAgent native integration contracts added; live product connector remains pending
 - Tool Gateway provides the controlled boundary to external security tools
 - VM smoke/build/boot workflow implemented in GitHub Actions
 - `SecuAgent` application packaging is the next integration milestone
@@ -144,7 +146,7 @@ SecuAgentOS/
 │   ├── agent/
 │   ├── package/
 │   ├── tool/
-│   └── integration/
+│   └── integration/          # Application and external adapter contracts
 ├── system/init/              # Historical bootstrap; Ubuntu service migration in progress
 ├── tools/vm/                 # x86-64 Ubuntu VM build/run helpers
 ├── tests/vm/                 # VM smoke tests
@@ -164,6 +166,7 @@ Important areas include:
 - package management and sandboxing
 - Tool Gateway
 - package/runtime/tool integration
+- Shirudo adapter and SecuAgent native integration contracts
 - VM testing and CI
 
 ## SecuAgent Separation
