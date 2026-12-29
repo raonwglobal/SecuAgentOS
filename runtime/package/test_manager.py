@@ -317,3 +317,47 @@ def test_package_manager_trust_verifier_uses_scoped_ed25519_publisher_key():
         artifact_digest=digest, signing_key_id="publisher-key-1",
     )
     assert not verifier.verify(wrong_scope)
+
+
+@pytest.mark.parametrize("mutation", ["modify", "add", "delete", "symlink", "execute_bit"])
+def test_package_execution_quarantines_tree_tampering_before_sandbox(tmp_path, mutation):
+    store = tmp_path / "packages"
+    package_root = store / "secuagent"
+    package_root.mkdir(parents=True)
+    executable = package_root / "agent"
+    executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+    executable.chmod(0o755)
+    config = package_root / "config.json"
+    config.write_text('{"mode":"safe"}', encoding="utf-8")
+
+    sandbox = FakeSandbox()
+    audit = MemoryAuditSink()
+    pm = PackageManager(
+        Trust(), Runtime(), audit,
+        sandbox_runner=sandbox, package_store_root=store,
+    )
+    pm.discover(manifest()); pm.verify("secuagent"); pm.stage("secuagent")
+    pm.install("secuagent", package_root=package_root)
+    original_digest = pm.get("secuagent").installed_tree_digest
+    assert original_digest and original_digest.startswith("sha256:")
+    pm.activate("secuagent")
+
+    if mutation == "modify":
+        config.write_text('{"mode":"tampered"}', encoding="utf-8")
+    elif mutation == "add":
+        (package_root / "unexpected").write_text("added", encoding="utf-8")
+    elif mutation == "delete":
+        config.unlink()
+    elif mutation == "symlink":
+        outside = tmp_path / "outside"
+        outside.write_text("outside", encoding="utf-8")
+        (package_root / "linked").symlink_to(outside)
+    elif mutation == "execute_bit":
+        executable.chmod(0o644)
+
+    with pytest.raises(PermissionError, match="package_integrity_mismatch"):
+        pm.execute("secuagent", [str(executable)])
+
+    assert pm.get("secuagent").state is PackageState.QUARANTINED
+    assert sandbox.calls == []
+    assert audit.records[-1]["event"] == "package_integrity_failure"
