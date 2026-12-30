@@ -5,6 +5,9 @@ from enum import Enum
 from pathlib import Path
 from datetime import datetime
 from typing import Mapping, Protocol, Sequence
+import hmac
+
+from runtime.agent.artifact_integrity import package_tree_sha256
 
 class PackageState(str, Enum):
     DISCOVERED = "DISCOVERED"
@@ -39,6 +42,7 @@ class PackageRecord:
     manifest: PackageManifest
     state: PackageState = PackageState.DISCOVERED
     install_root: Path | None = None
+    installed_tree_digest: str | None = None
 
 @dataclass(frozen=True)
 class RecoveryApproval:
@@ -140,14 +144,22 @@ class PackageManager:
     def install(self, name: str, package_root: str | Path | None = None) -> PackageRecord:
         record = self._packages[name]; self._require(record, PackageState.STAGED)
         if package_root is not None:
-            resolved = Path(package_root).resolve(strict=True)
+            candidate = Path(package_root)
+            if candidate.is_symlink():
+                raise ValueError("package_install_root_must_not_be_symlink")
+            resolved = candidate.resolve(strict=True)
             if not resolved.is_dir():
                 raise ValueError("package_install_root_must_be_directory")
             try:
                 resolved.relative_to(self._package_store_root)
             except ValueError as exc:
                 raise ValueError("package_install_root_outside_store") from exc
+            try:
+                tree_digest = package_tree_sha256(resolved)
+            except (OSError, ValueError) as exc:
+                raise ValueError("package_install_tree_invalid") from exc
             record.install_root = resolved
+            record.installed_tree_digest = tree_digest
         record.state = PackageState.INSTALLED
         self._audit.append({"package": name, "state": record.state.value, "event": "install"})
         return record
@@ -240,6 +252,23 @@ class PackageManager:
         if record.install_root is None:
             self._audit.append({"package": name, "event": "execution_denied", "reason": "package_install_root_unavailable"})
             raise RuntimeError("package_install_root_unavailable")
+        try:
+            current_tree_digest = package_tree_sha256(record.install_root)
+        except (OSError, ValueError):
+            current_tree_digest = None
+        expected_tree_digest = record.installed_tree_digest
+        if (not expected_tree_digest or not current_tree_digest
+                or not hmac.compare_digest(current_tree_digest, expected_tree_digest)):
+            record.state = PackageState.QUARANTINED
+            self._audit.append({
+                "package": name,
+                "state": record.state.value,
+                "event": "package_integrity_failure",
+                "reason": "tree_scan_failed" if current_tree_digest is None else "tree_digest_mismatch",
+                "expected_tree_digest": expected_tree_digest,
+                "actual_tree_digest": current_tree_digest,
+            })
+            raise PermissionError("package_integrity_mismatch")
         try:
             result = self._sandbox_runner.run(
                 argv, package_root=record.install_root,
