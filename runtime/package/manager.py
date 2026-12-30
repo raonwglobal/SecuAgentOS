@@ -5,6 +5,9 @@ from enum import Enum
 from pathlib import Path
 from datetime import datetime
 from typing import Mapping, Protocol, Sequence
+import hmac
+
+from runtime.agent.artifact_integrity import package_tree_sha256
 
 class PackageState(str, Enum):
     DISCOVERED = "DISCOVERED"
@@ -39,6 +42,7 @@ class PackageRecord:
     manifest: PackageManifest
     state: PackageState = PackageState.DISCOVERED
     install_root: Path | None = None
+    installed_tree_digest: str | None = None
 
 @dataclass(frozen=True)
 class RecoveryApproval:
